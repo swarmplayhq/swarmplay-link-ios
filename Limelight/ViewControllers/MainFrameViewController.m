@@ -1142,11 +1142,17 @@ static NSMutableSet* hostList;
     [self.navigationController.navigationBar setShadowImage:fakeImage];
     [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
 
-    // SwarmPlay Link: the bar is see-through over the deep blue, not the system's grey.
-    self.navigationController.view.backgroundColor = [UIColor colorWithRed:0x0b/255.0 green:0x1b/255.0 blue:0x52/255.0 alpha:1];
+    // SwarmPlay Link: the bar in the deep blue the background starts with (the storyboard's is grey).
+    UIColor* navy = [UIColor colorWithRed:0x0b/255.0 green:0x1b/255.0 blue:0x52/255.0 alpha:1];
+    UINavigationBar* navBar = self.navigationController.navigationBar;
+    self.navigationController.view.backgroundColor = navy;
+    navBar.backgroundColor = navy;
+    navBar.barTintColor = navy;
     if (@available(iOS 13.0, *)) {
         UINavigationBarAppearance* clear = [[UINavigationBarAppearance alloc] init];
-        [clear configureWithTransparentBackground];
+        [clear configureWithOpaqueBackground];
+        clear.backgroundColor = navy;
+        clear.shadowColor = [UIColor clearColor];
         clear.titleTextAttributes = @{NSForegroundColorAttributeName: [UIColor whiteColor]};
         UINavigationBar* bar = self.navigationController.navigationBar;
         bar.standardAppearance = clear;
