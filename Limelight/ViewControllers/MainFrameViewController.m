@@ -1141,6 +1141,21 @@ static NSMutableSet* hostList;
     UIImage* fakeImage = [[UIImage alloc] init];
     [self.navigationController.navigationBar setShadowImage:fakeImage];
     [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
+
+    // SwarmPlay Link: the bar is see-through over the deep blue, not the system's grey.
+    self.navigationController.view.backgroundColor = [UIColor colorWithRed:0x0b/255.0 green:0x1b/255.0 blue:0x52/255.0 alpha:1];
+    if (@available(iOS 13.0, *)) {
+        UINavigationBarAppearance* clear = [[UINavigationBarAppearance alloc] init];
+        [clear configureWithTransparentBackground];
+        clear.titleTextAttributes = @{NSForegroundColorAttributeName: [UIColor whiteColor]};
+        UINavigationBar* bar = self.navigationController.navigationBar;
+        bar.standardAppearance = clear;
+        bar.scrollEdgeAppearance = clear;
+        bar.compactAppearance = clear;
+        if (@available(iOS 15.0, *)) {
+            bar.compactScrollEdgeAppearance = clear;
+        }
+    }
     
     // Check for a pending shortcut action when appearing
     [self handlePendingShortcutAction];
