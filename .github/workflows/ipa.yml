@@ -1,0 +1,56 @@
+name: IPA
+
+# An unsigned .ipa for iPhone and iPad: it's signed when it's installed (SideStore, Sideloader or
+# AltStore, with the player's own Apple ID), so no Apple developer account is needed here.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build for devices, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build 2>&1 | grep -E "error:|warning: .*(SwarmPlay|Limelight)|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Moonlight.app
+
+      - name: Package the .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -qry SwarmPlay-Link.ipa Payload
+          shasum -a 256 SwarmPlay-Link.ipa | tee SwarmPlay-Link.ipa.sha256
+          ls -la SwarmPlay-Link.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwarmPlay-Link-ipa
+          path: |
+            SwarmPlay-Link.ipa
+            SwarmPlay-Link.ipa.sha256
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" SwarmPlay-Link.ipa SwarmPlay-Link.ipa.sha256 --clobber
