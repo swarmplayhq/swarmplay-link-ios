@@ -8,6 +8,29 @@
 @import ImageIO;
 
 #import "MainFrameViewController.h"
+
+// SwarmPlay's background: its deep blue fading to near black, behind the PCs and apps.
+@interface SwarmGradientView : UIView
+@end
+
+@implementation SwarmGradientView
++ (Class)layerClass { return [CAGradientLayer class]; }
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        CAGradientLayer* g = (CAGradientLayer*)self.layer;
+        g.colors = @[(id)[UIColor colorWithRed:0x0b/255.0 green:0x1b/255.0 blue:0x52/255.0 alpha:1].CGColor,
+                     (id)[UIColor colorWithRed:0x05/255.0 green:0x0a/255.0 blue:0x1c/255.0 alpha:1].CGColor];
+        g.startPoint = CGPointMake(0, 0);
+        g.endPoint = CGPointMake(1, 1);
+    }
+    return self;
+}
+@end
+
+/// Words of SwarmPlay Link's own, in Portuguese on a phone set to it.
+static NSString* SwarmText(NSString* en, NSString* pt) {
+    return [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"pt"] ? pt : en;
+}
 #import "CryptoManager.h"
 #import "HttpManager.h"
 #import "Connection.h"
@@ -53,6 +76,10 @@
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
     bool _background;
+    // SwarmPlay Link: like Steam Link, the app goes straight into the PC's SwarmPlay. Once per
+    // launch (or return from the background): leaving the stream lands on the PC's apps.
+    BOOL _swarmAutoHost;
+    BOOL _swarmAutoApp;
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
 #endif
@@ -133,10 +160,10 @@ static NSMutableSet* hostList;
         self.title = _selectedHost.name;
     }
     else if ([hostList count] == 0) {
-        self.title = @"Searching for PCs on your network...";
+        self.title = SwarmText(@"Looking for your PC with SwarmPlay…", @"Procurando seu PC com o SwarmPlay…");
     }
     else {
-        self.title = @"Select Host";
+        self.title = SwarmText(@"Choose your PC", @"Escolha seu PC");
     }
 }
 
@@ -203,7 +230,9 @@ static NSMutableSet* hostList;
                 [self updateAppsForHost:host];
                 [self->_appManager stopRetrieving];
                 [self->_appManager retrieveAssetsFromHost:host];
-                [self hideLoadingFrame: nil];
+                [self hideLoadingFrame: ^{
+                    [self swarmAutoLaunchForHost:host];
+                }];
             });
         }
     });
@@ -958,6 +987,9 @@ static NSMutableSet* hostList;
     self.navigationController.navigationBar.titleTextAttributes = [NSDictionary dictionaryWithObject:[UIColor whiteColor] forKey:NSForegroundColorAttributeName];
 #endif
     
+    self.collectionView.backgroundView = [[SwarmGradientView alloc] initWithFrame:self.collectionView.bounds];
+    self.collectionView.backgroundColor = [UIColor clearColor];
+
     _loadingFrame = [self.storyboard instantiateViewControllerWithIdentifier:@"loadingFrame"];
     
     // Set the current position to the center
@@ -1088,6 +1120,9 @@ static NSMutableSet* hostList;
 -(void)handleEnterBackground
 {
     _background = YES;
+    // Opened again later: straight back into SwarmPlay, as Steam Link does.
+    _swarmAutoHost = NO;
+    _swarmAutoApp = NO;
     
     [_discMan stopDiscovery];
 }
@@ -1109,6 +1144,11 @@ static NSMutableSet* hostList;
     
     // Check for a pending shortcut action when appearing
     [self handlePendingShortcutAction];
+
+    // For CI's screenshots (-SwarmShowLoading YES): the connecting screen, with no PC around.
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"SwarmShowLoading"]) {
+        [self showLoadingFrame:nil];
+    }
     
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(handleReturnToForeground)
@@ -1255,6 +1295,68 @@ static NSMutableSet* hostList;
     
     [hostScrollView addSubview:addComp];
     [hostScrollView setContentSize:CGSizeMake(prevEdge + addComp.frame.size.width, hostScrollView.frame.size.height)];
+
+    [self swarmAutoConnect];
+}
+
+// The PC to go into by itself: a paired, online one that has SwarmPlay among its apps, else the
+// only paired, online one.
+- (void)swarmAutoConnect {
+    if (_swarmAutoHost || _selectedHost != nil || _background) {
+        return;
+    }
+    TemporaryHost* withSwarm = nil;
+    TemporaryHost* only = nil;
+    int paired = 0;
+    @synchronized (hostList) {
+        for (TemporaryHost* host in hostList) {
+            if (host.state != StateOnline || host.pairState != PairStatePaired) {
+                continue;
+            }
+            paired++;
+            only = host;
+            if (withSwarm == nil && [self swarmAppForHost:host] != nil) {
+                withSwarm = host;
+            }
+        }
+    }
+    TemporaryHost* host = withSwarm ?: (paired == 1 ? only : nil);
+    if (host == nil) {
+        return;
+    }
+    Log(LOG_I, @"SwarmPlay Link: going into %@", host.name);
+    _swarmAutoHost = YES;
+    [self hostClicked:host view:nil];
+}
+
+- (TemporaryApp*)swarmAppForHost:(TemporaryHost*)host {
+    for (TemporaryApp* app in host.appList) {
+        if ([app.name caseInsensitiveCompare:@"SwarmPlay"] == NSOrderedSame) {
+            return app;
+        }
+    }
+    return nil;
+}
+
+// Start (or go back to) SwarmPlay on the PC, once. Another game running there: its apps stay on
+// screen, so nothing is closed without asking.
+- (void)swarmAutoLaunchForHost:(TemporaryHost*)host {
+    if (_swarmAutoApp || host != _selectedHost || _background) {
+        return;
+    }
+    TemporaryApp* app = [self swarmAppForHost:host];
+    if (app == nil) {
+        return;
+    }
+    TemporaryApp* running = [self findRunningApp:host];
+    if (running != nil && ![running.id isEqualToString:app.id]) {
+        return;
+    }
+    _swarmAutoApp = YES;
+    Log(LOG_I, @"SwarmPlay Link: starting SwarmPlay on %@", host.name);
+    [_appManager stopRetrieving];
+    [self prepareToStreamApp:app];
+    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
 }
 
 - (float) getCompViewX:(UIComputerView*)comp addComp:(UIComputerView*)addComp prevEdge:(float)prevEdge {

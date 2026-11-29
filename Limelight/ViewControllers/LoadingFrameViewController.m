@@ -14,8 +14,38 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // center the loading spinner
-    self.loadingSpinner.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2);
+    // SwarmPlay Link: the whole screen while it connects, as Steam Link shows, its logo over the
+    // spinner and what it's doing under it.
+    self.view.backgroundColor = [UIColor colorWithRed:0x08/255.0 green:0x10/255.0 blue:0x2b/255.0 alpha:1];
+    if (@available(iOS 13.0, *)) {
+        self.loadingSpinner.activityIndicatorViewStyle = UIActivityIndicatorViewStyleLarge;
+    }
+    self.loadingSpinner.color = [UIColor whiteColor];
+
+    UIImageView* logo = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"SwarmLogo"]];
+    logo.contentMode = UIViewContentModeScaleAspectFit;
+    logo.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:logo];
+
+    UILabel* label = [[UILabel alloc] init];
+    BOOL pt = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"pt"];
+    label.text = pt ? @"Conectando ao SwarmPlay…" : @"Connecting to SwarmPlay…";
+    label.textColor = [UIColor colorWithWhite:1 alpha:0.75];
+    label.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:label];
+
+    self.loadingSpinner.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [logo.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [logo.bottomAnchor constraintEqualToAnchor:self.loadingSpinner.topAnchor constant:-36],
+        [logo.widthAnchor constraintEqualToConstant:120],
+        [logo.heightAnchor constraintEqualToConstant:81],
+        [self.loadingSpinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.loadingSpinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:30],
+        [label.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [label.topAnchor constraintEqualToAnchor:self.loadingSpinner.bottomAnchor constant:24],
+    ]];
 }
 
 - (UIViewController*) activeViewController {

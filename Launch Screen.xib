@@ -12,8 +12,24 @@
         <view contentMode="scaleToFill" id="VWy-YH-qYj">
             <rect key="frame" x="0.0" y="0.0" width="896" height="414"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
-            <color key="backgroundColor" white="0.33333333329999998" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+            <subviews>
+                <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="SwarmLogo" translatesAutoresizingMaskIntoConstraints="NO" id="sw-lg-001">
+                    <rect key="frame" x="388" y="166" width="120" height="81"/>
+                    <constraints>
+                        <constraint firstAttribute="width" constant="120" id="sw-lg-w01"/>
+                        <constraint firstAttribute="height" constant="81" id="sw-lg-h01"/>
+                    </constraints>
+                </imageView>
+            </subviews>
+            <color key="backgroundColor" red="0.031372549019607843" green="0.062745098039215685" blue="0.16862745098039217" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+            <constraints>
+                <constraint firstItem="sw-lg-001" firstAttribute="centerX" secondItem="VWy-YH-qYj" secondAttribute="centerX" id="sw-lg-cx1"/>
+                <constraint firstItem="sw-lg-001" firstAttribute="centerY" secondItem="VWy-YH-qYj" secondAttribute="centerY" id="sw-lg-cy1"/>
+            </constraints>
             <point key="canvasLocation" x="33" y="187"/>
         </view>
     </objects>
+    <resources>
+        <image name="SwarmLogo" width="120" height="81"/>
+    </resources>
 </document>

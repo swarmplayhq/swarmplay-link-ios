@@ -54,3 +54,50 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" SwarmPlay-Link.ipa SwarmPlay-Link.ipa.sha256 --clobber
+
+  # The app on an iPhone simulator, in Portuguese: its main screen and its connecting screen, to
+  # see the layout without a Mac.
+  screens:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Simulator runtime
+        run: xcodebuild -downloadPlatform iOS
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Debug-iphonesimulator/Moonlight.app
+
+      - name: Screenshots
+        run: |
+          set -x
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]|iPhone 2" | grep -v Plus | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$DEV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl spawn "$DEV" defaults write -g AppleLanguages -array pt-BR
+          xcrun simctl spawn "$DEV" defaults write -g AppleLocale pt_BR
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/Moonlight.app
+          mkdir -p shots
+          xcrun simctl launch "$DEV" com.swarmplayhq.link
+          sleep 12
+          xcrun simctl io "$DEV" screenshot shots/1-main.png
+          xcrun simctl terminate "$DEV" com.swarmplayhq.link
+          xcrun simctl launch "$DEV" com.swarmplayhq.link -SwarmShowLoading YES
+          sleep 10
+          xcrun simctl io "$DEV" screenshot shots/2-connecting.png
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: shots/
