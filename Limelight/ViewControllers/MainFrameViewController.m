@@ -27,10 +27,12 @@
 }
 @end
 
-/// Words of SwarmPlay Link's own, in Portuguese on a phone set to it.
-static NSString* SwarmText(NSString* en, NSString* pt) {
-    return [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"pt"] ? pt : en;
-}
+#import "SwarmUI.h"
+#if !TARGET_OS_TV
+#import "SwarmHomeView.h"
+#import "SwarmSheets.h"
+#import "SwarmSettingsViewController.h"
+#endif
 #import "CryptoManager.h"
 #import "HttpManager.h"
 #import "Connection.h"
@@ -60,6 +62,11 @@ static NSString* SwarmText(NSString* en, NSString* pt) {
 
 #include <Limelight.h>
 
+#if !TARGET_OS_TV
+@interface MainFrameViewController () <SwarmHomeDelegate>
+@end
+#endif
+
 @implementation MainFrameViewController {
     NSOperationQueue* _opQueue;
     TemporaryHost* _selectedHost;
@@ -69,17 +76,28 @@ static NSString* SwarmText(NSString* en, NSString* pt) {
     DiscoveryManager* _discMan;
     AppAssetManager* _appManager;
     StreamConfiguration* _streamConfig;
-    UIAlertController* _pairAlert;
+    UIViewController* _pairAlert;
     LoadingFrameViewController* _loadingFrame;
     UIScrollView* hostScrollView;
     FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
     bool _background;
-    // SwarmPlay Link: like Steam Link, the app goes straight into the PC's SwarmPlay. Once per
-    // launch (or return from the background): leaving the stream lands on the PC's apps.
-    BOOL _swarmAutoHost;
-    BOOL _swarmAutoApp;
+#if !TARGET_OS_TV
+    // SwarmPlay Link: the home screen over everything, PlayStation Remote Play style.
+    SwarmHomeView* _home;
+    BOOL _swarmAppsShown;          // the PC's app grid is open instead of the home screen
+    BOOL _swarmReturnHome;         // a stream started: come back to the home screen after it
+    TemporaryHost* _swarmPendingHost;   // Play was pressed: start SwarmPlay once the app list is in
+    TemporaryHost* _swarmLookingHost;   // Play was pressed before the PC's state was known
+    TemporaryHost* _swarmWakingHost;    // Wake-on-LAN sent, waiting for it to answer
+    BOOL _swarmWakeThenPlay;
+    NSTimer* _swarmWakeTimer;
+    CFTimeInterval _swarmWakeStart;
+    CFTimeInterval _swarmLastWol;
+    BOOL _swarmDemo;
+    BOOL _swarmCiShown;
+#endif
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
 #endif
@@ -90,22 +108,44 @@ static NSMutableSet* hostList;
     // Needs to be synchronous to ensure the alert is shown before any potential
     // failure callback could be invoked.
     dispatch_sync(dispatch_get_main_queue(), ^{
-        self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
+#if !TARGET_OS_TV
+        // SwarmPlay Link: the PIN big on its own screen, typed in SwarmPlay → Settings → Remote play.
+        SwarmPinViewController* pin = [[SwarmPinViewController alloc] initWithPIN:PIN hostName:self->_selectedHost.name onCancel:^{
+            UIViewController* shown = self->_pairAlert;
+            self->_pairAlert = nil;
+            void (^finish)(void) = ^{
+                [self->_discMan startDiscovery];
+                [self hideLoadingFrame: ^{
+                    [self showHostSelectionView];
+                }];
+            };
+            if (shown != nil) {
+                [shown dismissViewControllerAnimated:YES completion:finish];
+            }
+            else {
+                finish();
+            }
+        }];
+        self->_pairAlert = pin;
+#else
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Pairing"
                                                                message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
                                                         preferredStyle:UIAlertControllerStyleAlert];
-        [self->_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
             self->_pairAlert = nil;
             [self->_discMan startDiscovery];
             [self hideLoadingFrame: ^{
                 [self showHostSelectionView];
             }];
         }]];
+        self->_pairAlert = alert;
+#endif
         [[self activeViewController] presentViewController:self->_pairAlert animated:YES completion:nil];
     });
 }
 
 - (void)displayPairingFailureDialog:(NSString *)message {
-    UIAlertController* failedDialog = [UIAlertController alertControllerWithTitle:@"Pairing Failed"
+    UIAlertController* failedDialog = [UIAlertController alertControllerWithTitle:SwarmL(@"Pairing failed")
                                                                           message:message
                                                                    preferredStyle:UIAlertControllerStyleAlert];
     [Utils addHelpOptionToDialog:failedDialog];
@@ -137,6 +177,9 @@ static NSMutableSet* hostList;
         
         [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
         self->_pairAlert = nil;
+#if !TARGET_OS_TV
+        [SwarmUI successFeedback];
+#endif
         
         [self->_discMan startDiscovery];
         [self alreadyPaired];
@@ -151,7 +194,7 @@ static NSMutableSet* hostList;
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
-    [self->_upButton setTitle:@"Select New Host"];
+    [self->_upButton setTitle:SwarmL(@"Home")];
 #endif
 }
 
@@ -160,10 +203,10 @@ static NSMutableSet* hostList;
         self.title = _selectedHost.name;
     }
     else if ([hostList count] == 0) {
-        self.title = SwarmText(@"Looking for your PC with SwarmPlay…", @"Procurando seu PC com o SwarmPlay…");
+        self.title = SwarmL(@"Looking for your PC with SwarmPlay…");
     }
     else {
-        self.title = SwarmText(@"Choose your PC", @"Escolha seu PC");
+        self.title = SwarmL(@"Choose your PC");
     }
 }
 
@@ -333,6 +376,9 @@ static NSMutableSet* hostList;
     
     [self.collectionView reloadData];
     [self.view addSubview:hostScrollView];
+#if !TARGET_OS_TV
+    [self swarmShowHome];
+#endif
 }
 
 - (void) receivedAssetForApp:(TemporaryApp*)app {
@@ -590,9 +636,9 @@ static NSMutableSet* hostList;
 
 - (void) addHostClicked {
     Log(LOG_D, @"Clicked add host");
-    UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
-    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+    UIAlertController* alertController = [UIAlertController alertControllerWithTitle:SwarmL(@"Add PC") message:SwarmL(@"PCs on your Wi-Fi show up by themselves. If yours doesn't, type the address shown in SwarmPlay → Settings → Remote play. A Tailscale address works too.") preferredStyle:UIAlertControllerStyleAlert];
+    [alertController addAction:[UIAlertAction actionWithTitle:SwarmL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alertController addAction:[UIAlertAction actionWithTitle:SwarmL(@"Add") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
         NSString* hostAddress = [((UITextField*)[[alertController textFields] objectAtIndex:0]).text trim];
         [self showLoadingFrame:^{
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
@@ -604,6 +650,12 @@ static NSMutableSet* hostList;
                                     [hostList addObject:host];
                                 }
                                 [self updateHosts];
+#if !TARGET_OS_TV
+                                // A new PC: pair it right away, then into SwarmPlay.
+                                if (host.pairState != PairStatePaired) {
+                                    [self swarmHomePlay:host];
+                                }
+#endif
                             }];
                         });
                     } else {
@@ -613,7 +665,7 @@ static NSMutableSet* hostList;
                             error = [error stringByAppendingString:@"\n\nYour device's network connection is blocking Moonlight. Streaming may not work while connected to this network."];
                         }
                         
-                        UIAlertController* hostNotFoundAlert = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:error preferredStyle:UIAlertControllerStyleAlert];
+                        UIAlertController* hostNotFoundAlert = [UIAlertController alertControllerWithTitle:SwarmL(@"Add PC") message:error preferredStyle:UIAlertControllerStyleAlert];
                         [Utils addHelpOptionToDialog:hostNotFoundAlert];
                         [hostNotFoundAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
                         dispatch_async(dispatch_get_main_queue(), ^{
@@ -626,7 +678,12 @@ static NSMutableSet* hostList;
             });
         }];
     }]];
-    [alertController addTextFieldWithConfigurationHandler:nil];
+    [alertController addTextFieldWithConfigurationHandler:^(UITextField* textField) {
+        textField.placeholder = SwarmL(@"192.168.1.20 or 100.x.y.z");
+        textField.keyboardType = UIKeyboardTypeURL;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
 
@@ -664,6 +721,10 @@ static NSMutableSet* hostList;
 #endif
     
     _streamConfig.bitRate = [streamSettings.bitrate intValue];
+#if !TARGET_OS_TV
+    // SwarmPlay Link: Quality (Automatic: 1080p at home, 720p away) and automatic bitrate.
+    [SwarmSettings applyToConfig:_streamConfig host:app.host];
+#endif
     _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
     _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
     _streamConfig.useFramePacing = streamSettings.useFramePacing;
@@ -902,9 +963,8 @@ static NSMutableSet* hostList;
 #if !TARGET_OS_TV
 - (void)revealController:(SWRevealViewController *)revealController didMoveToPosition:(FrontViewPosition)position {
     // If we moved back to the center position, we should save the settings
-    if (position == FrontViewPositionLeft) {
-        [(SettingsViewController*)[revealController rearViewController] saveSettings];
-    }
+    // SwarmPlay Link: settings live in their own screen now and save as they change, so the old
+    // drawer (never opened any more) mustn't write its stale values back.
     
     currentPosition = position;
 }
@@ -920,6 +980,21 @@ static NSMutableSet* hostList;
     if ([segue.destinationViewController isKindOfClass:[StreamFrameViewController class]]) {
         StreamFrameViewController* streamFrame = segue.destinationViewController;
         streamFrame.streamConfig = _streamConfig;
+#if !TARGET_OS_TV
+        // The stream slides in as the home screen fades; leaving it comes back home.
+        _swarmReturnHome = YES;
+        _swarmAppsShown = NO;
+        _swarmPendingHost = nil;
+        [_home clearBusy];
+        [UIView animateWithDuration:0.3 animations:^{
+            self->_home.alpha = 0;
+        } completion:^(BOOL finished) {
+            if (self.navigationController.topViewController != self) {
+                self->_home.hidden = YES;
+            }
+            self->_home.alpha = 1;
+        }];
+#endif
     }
 }
 
@@ -963,7 +1038,10 @@ static NSMutableSet* hostList;
     [self disableUpButton];
     
     // Set the gesture
-    [self.view addGestureRecognizer:self.revealViewController.panGestureRecognizer];
+    // SwarmPlay Link: no swipe-in drawer; Settings opens its own screen.
+    [_settingsButton setTarget:self];
+    [_settingsButton setAction:@selector(swarmHomeSettings)];
+    [_settingsButton setTitle:SwarmL(@"Settings")];
     
     // Get callbacks associated with the viewController
     [self.revealViewController setDelegate:self];
@@ -1026,16 +1104,24 @@ static NSMutableSet* hostList;
     [self.collectionView addGestureRecognizer:cellLongPress];
 #endif
     
+#if !TARGET_OS_TV
+    _home = [[SwarmHomeView alloc] initWithFrame:self.view.bounds];
+    _home.delegate = self;
+    _home.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+#endif
+
     [self retrieveSavedHosts];
     _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];
-        
+
+#if TARGET_OS_TV
     if ([hostList count] == 1) {
         [self hostClicked:[hostList anyObject] view:nil];
+        return;
     }
-    else {
-        [self updateTitle];
-        [self.view addSubview:hostScrollView];
-    }
+#endif
+    // SwarmPlay Link: always the home screen first, with a card per PC and its Play button.
+    [self updateTitle];
+    [self.view addSubview:hostScrollView];
 }
 
 #if TARGET_OS_TV
@@ -1101,8 +1187,13 @@ static NSMutableSet* hostList;
         }
         
         if (matchingHost != nil && _selectedHost != matchingHost) {
+#if !TARGET_OS_TV
+            // The home screen quick action: straight into SwarmPlay on that PC.
+            [self swarmHomePlay:matchingHost];
+#else
             // Navigate to the host page
             [self hostClicked:matchingHost view:nil];
+#endif
         }
     }
 }
@@ -1120,9 +1211,6 @@ static NSMutableSet* hostList;
 -(void)handleEnterBackground
 {
     _background = YES;
-    // Opened again later: straight back into SwarmPlay, as Steam Link does.
-    _swarmAutoHost = NO;
-    _swarmAutoApp = NO;
     
     [_discMan stopDiscovery];
 }
@@ -1170,6 +1258,9 @@ static NSMutableSet* hostList;
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"SwarmShowLoading"]) {
         [self showLoadingFrame:nil];
     }
+#if !TARGET_OS_TV
+    [self swarmShowCiScreens];
+#endif
     
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(handleReturnToForeground)
@@ -1185,6 +1276,19 @@ static NSMutableSet* hostList;
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
+
+#if !TARGET_OS_TV
+    if (_home.superview == nil && self.navigationController.view != nil) {
+        _home.frame = self.navigationController.view.bounds;
+        [self.navigationController.view addSubview:_home];
+    }
+    if (_swarmReturnHome) {
+        // Back from a stream: the home screen, as on PlayStation Remote Play.
+        _swarmReturnHome = NO;
+        [self showHostSelectionView];
+    }
+    _home.hidden = _swarmAppsShown;
+#endif
     
     // We can get here on home press while streaming
     // since the stream view segues to us just before
@@ -1317,37 +1421,15 @@ static NSMutableSet* hostList;
     [hostScrollView addSubview:addComp];
     [hostScrollView setContentSize:CGSizeMake(prevEdge + addComp.frame.size.width, hostScrollView.frame.size.height)];
 
-    [self swarmAutoConnect];
-}
-
-// The PC to go into by itself: a paired, online one that has SwarmPlay among its apps, else the
-// only paired, online one.
-- (void)swarmAutoConnect {
-    if (_swarmAutoHost || _selectedHost != nil || _background) {
-        return;
-    }
-    TemporaryHost* withSwarm = nil;
-    TemporaryHost* only = nil;
-    int paired = 0;
-    @synchronized (hostList) {
-        for (TemporaryHost* host in hostList) {
-            if (host.state != StateOnline || host.pairState != PairStatePaired) {
-                continue;
-            }
-            paired++;
-            only = host;
-            if (withSwarm == nil && [self swarmAppForHost:host] != nil) {
-                withSwarm = host;
-            }
+#if !TARGET_OS_TV
+    if (!_swarmDemo) {
+        NSArray* hosts;
+        @synchronized (hostList) {
+            hosts = [hostList allObjects];
         }
+        [_home setHosts:hosts];
     }
-    TemporaryHost* host = withSwarm ?: (paired == 1 ? only : nil);
-    if (host == nil) {
-        return;
-    }
-    Log(LOG_I, @"SwarmPlay Link: going into %@", host.name);
-    _swarmAutoHost = YES;
-    [self hostClicked:host view:nil];
+#endif
 }
 
 - (TemporaryApp*)swarmAppForHost:(TemporaryHost*)host {
@@ -1359,26 +1441,425 @@ static NSMutableSet* hostList;
     return nil;
 }
 
-// Start (or go back to) SwarmPlay on the PC, once. Another game running there: its apps stay on
-// screen, so nothing is closed without asking.
+// The app list is in after Play (and maybe pairing): start SwarmPlay on the PC.
 - (void)swarmAutoLaunchForHost:(TemporaryHost*)host {
-    if (_swarmAutoApp || host != _selectedHost || _background) {
+#if !TARGET_OS_TV
+    if (_swarmPendingHost == nil || ![host isEqual:_swarmPendingHost] || host != _selectedHost || _background) {
         return;
     }
+    _swarmPendingHost = nil;
+    [_home clearBusy];
     TemporaryApp* app = [self swarmAppForHost:host];
     if (app == nil) {
+        // An older SwarmPlay, or plain Sunshine: its apps to pick from.
+        [self swarmRevealApps];
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:SwarmL(@"SwarmPlay isn't on this PC's list")
+                                                                       message:SwarmL(@"Pick what to play. Updating SwarmPlay on the PC brings it back to the Play button.")
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SwarmL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+        [[self activeViewController] presentViewController:alert animated:YES completion:nil];
         return;
     }
-    TemporaryApp* running = [self findRunningApp:host];
-    if (running != nil && ![running.id isEqualToString:app.id]) {
-        return;
+    [self swarmLaunchApp:app host:host];
+#endif
+}
+
+#if !TARGET_OS_TV
+#pragma mark - SwarmPlay Link home
+
+- (void)swarmShowHome {
+    _swarmAppsShown = NO;
+    _swarmPendingHost = nil;
+    [_home clearBusy];
+    if (_home.hidden && self.navigationController.topViewController == self) {
+        _home.alpha = 0;
+        _home.hidden = NO;
+        [UIView animateWithDuration:0.25 animations:^{
+            self->_home.alpha = 1;
+        }];
     }
-    _swarmAutoApp = YES;
-    Log(LOG_I, @"SwarmPlay Link: starting SwarmPlay on %@", host.name);
+}
+
+- (void)swarmRevealApps {
+    _swarmAppsShown = YES;
+    [_home clearBusy];
+    [self.navigationController setNavigationBarHidden:NO animated:NO];
+    [UIView animateWithDuration:0.25 animations:^{
+        self->_home.alpha = 0;
+    } completion:^(BOOL finished) {
+        if (self->_swarmAppsShown) {
+            self->_home.hidden = YES;
+        }
+        self->_home.alpha = 1;
+    }];
+}
+
+- (void)swarmStream:(TemporaryApp*)app {
+    _selectedHost = app.host;
     [_appManager stopRetrieving];
     [self prepareToStreamApp:app];
     [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
 }
+
+// SwarmPlay, unless something else is open on the PC: then ask, never closing it unasked.
+- (void)swarmLaunchApp:(TemporaryApp*)app host:(TemporaryHost*)host {
+    TemporaryApp* running = [self findRunningApp:host];
+    if (running == nil || [running.id isEqualToString:app.id]) {
+        Log(LOG_I, @"SwarmPlay Link: starting SwarmPlay on %@", host.name);
+        [self swarmStream:app];
+        return;
+    }
+    [_home clearBusy];
+    UIAlertController* sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:SwarmL(@"%@ is open on %@"), running.name, host.name]
+                                                                   message:SwarmL(@"SwarmPlay opens once it's closed.")
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:SwarmL(@"Keep playing %@"), running.name] style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        [self swarmStream:running];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:SwarmL(@"Close it and open SwarmPlay") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+        [self swarmQuitOn:host thenStart:app];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:SwarmL(@"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction* action) {
+        [self showHostSelectionView];
+    }]];
+    [[self activeViewController] presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)swarmQuitOn:(TemporaryHost*)host thenStart:(TemporaryApp*)app {
+    [self showLoadingFrame:^{
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            HttpManager* hMan = [[HttpManager alloc] initWithHost:host];
+            HttpResponse* quitResponse = [[HttpResponse alloc] init];
+            HttpRequest* quitRequest = [HttpRequest requestForResponse:quitResponse withUrlRequest:[hMan newQuitAppRequest]];
+            [self->_discMan pauseDiscoveryForHost:host];
+            [hMan executeRequestSynchronously:quitRequest];
+            [self->_discMan resumeDiscoveryForHost:host];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (quitResponse.statusCode == 200) {
+                    host.currentGame = @"0";
+                    [self hideLoadingFrame:^{
+                        [self swarmStream:app];
+                    }];
+                }
+                else {
+                    UIAlertController* alert = [UIAlertController alertControllerWithTitle:SwarmL(@"It couldn't be closed")
+                                                                                   message:SwarmL(@"If it was started from another device, close it there.")
+                                                                            preferredStyle:UIAlertControllerStyleAlert];
+                    [alert addAction:[UIAlertAction actionWithTitle:SwarmL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+                    [self hideLoadingFrame:^{
+                        [self showHostSelectionView];
+                        [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+                    }];
+                }
+            });
+        });
+    }];
+}
+
+// The PC answers: straight into SwarmPlay when it's paired and its app list is known, else through
+// Moonlight's own path (pairing, app list) which ends in swarmAutoLaunchForHost.
+- (void)swarmStart:(TemporaryHost*)host {
+    if (host.state == StateOnline && host.pairState == PairStatePaired) {
+        TemporaryApp* app = [self swarmAppForHost:host];
+        if (app != nil) {
+            [self swarmLaunchApp:app host:host];
+            return;
+        }
+    }
+    _swarmPendingHost = host;
+    _showHiddenApps = NO;
+    [_home setBusyHost:host text:SwarmL(@"Starting SwarmPlay…") progress:-1 cancellable:NO];
+    [self hostClicked:host view:_home];
+    // Never leave the card stuck if Moonlight's path ends somewhere quiet.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self->_swarmPendingHost == host && ![self->_loadingFrame isShown] && self->_pairAlert == nil) {
+            self->_swarmPendingHost = nil;
+            [self->_home clearBusy];
+        }
+    });
+}
+
+- (void)swarmHomePlay:(TemporaryHost*)host {
+    if (_swarmWakingHost != nil || _swarmPendingHost != nil || _swarmLookingHost != nil) {
+        return;
+    }
+    switch ([SwarmNet reachForHost:host]) {
+        case SwarmReachHome:
+        case SwarmReachAway:
+        case SwarmReachAwayTailscale:
+        case SwarmReachNotPaired:
+            [self swarmStart:host];
+            break;
+        case SwarmReachOffHome:
+            if (host.mac.length == 0 || [host.mac isEqualToString:@"00:00:00:00:00:00"]) {
+                [self swarmAlert:[NSString stringWithFormat:SwarmL(@"%@ is off"), host.name]
+                         message:SwarmL(@"SwarmPlay Link doesn't know how to wake this PC yet. Turn it on once, and next time Play turns it on by itself.")];
+            }
+            else {
+                [self swarmWake:host thenPlay:YES];
+            }
+            break;
+        case SwarmReachTailscaleOff: {
+            SwarmTailscaleViewController* sheet = [[SwarmTailscaleViewController alloc] initWithHostName:host.name onRetry:^{
+                host.state = StateUnknown;
+                [self swarmWaitThenPlay:host tries:0];
+            }];
+            [[self activeViewController] presentViewController:sheet animated:YES completion:nil];
+            break;
+        }
+        case SwarmReachUnreachable:
+            [self swarmShowUnreachable:host];
+            break;
+        case SwarmReachLooking:
+        default:
+            [self swarmWaitThenPlay:host tries:0];
+            break;
+    }
+}
+
+// Play pressed while the PC's state is still being found out: wait for it (about 20 s at most).
+- (void)swarmWaitThenPlay:(TemporaryHost*)host tries:(int)tries {
+    if (tries == 0) {
+        _swarmLookingHost = host;
+    }
+    else if (_swarmLookingHost != host) {
+        return; // cancelled
+    }
+    if (host.state != StateUnknown) {
+        _swarmLookingHost = nil;
+        [_home clearBusy];
+        if ([SwarmNet reachForHost:host] == SwarmReachUnreachable || [SwarmNet reachForHost:host] == SwarmReachLooking) {
+            [self swarmShowUnreachable:host];
+        }
+        else {
+            [self swarmHomePlay:host];
+        }
+        return;
+    }
+    if (tries >= 40) {
+        _swarmLookingHost = nil;
+        [_home clearBusy];
+        [self swarmShowUnreachable:host];
+        return;
+    }
+    [_home setBusyHost:host text:SwarmL(@"Looking for it…") progress:-1 cancellable:YES];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self swarmWaitThenPlay:host tries:tries + 1];
+    });
+}
+
+- (void)swarmShowUnreachable:(TemporaryHost*)host {
+    NSString* message = [SwarmNet tailnetAddressForHost:host] != nil
+        ? SwarmL(@"SwarmPlay Link tried your home network and Tailscale. The PC may be off or asleep, and it can only be woken up from home.")
+        : SwarmL(@"SwarmPlay Link tried your home network. To play away from home, turn on Tailscale in SwarmPlay on the PC (Settings → Remote play), then open SwarmPlay Link once at home.");
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:SwarmL(@"%@ can't be reached"), host.name]
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:SwarmL(@"Try again") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        host.state = StateUnknown;
+        [self->_discMan resetDiscoveryState];
+        [self swarmWaitThenPlay:host tries:0];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:SwarmL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)swarmAlert:(NSString*)title message:(NSString*)message {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:SwarmL(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark Turning the PC on
+
+static const CFTimeInterval kSwarmWakeTimeout = 90;
+
+- (void)swarmWake:(TemporaryHost*)host thenPlay:(BOOL)play {
+    [self swarmStopWake];
+    _swarmWakingHost = host;
+    _swarmWakeThenPlay = play;
+    _swarmWakeStart = CACurrentMediaTime();
+    _swarmLastWol = 0;
+    [_home setBusyHost:host text:SwarmL(@"Turning on…") progress:0 cancellable:YES];
+    __weak MainFrameViewController* weakSelf = self;
+    _swarmWakeTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer* timer) {
+        [weakSelf swarmWakeTick];
+    }];
+    [self swarmWakeTick];
+}
+
+- (void)swarmWakeTick {
+    TemporaryHost* host = _swarmWakingHost;
+    if (host == nil) {
+        [self swarmStopWake];
+        return;
+    }
+    CFTimeInterval now = CACurrentMediaTime();
+    CFTimeInterval elapsed = now - _swarmWakeStart;
+
+    if (host.state == StateOnline) {
+        BOOL play = _swarmWakeThenPlay;
+        [self swarmStopWake];
+        [SwarmUI successFeedback];
+        if (play) {
+            [self swarmStart:host];
+        }
+        return;
+    }
+    if (elapsed > kSwarmWakeTimeout) {
+        [self swarmStopWake];
+        [self swarmAlert:[NSString stringWithFormat:SwarmL(@"%@ didn't turn on"), host.name]
+                 message:SwarmL(@"Check that Wake-on-LAN is on (SwarmPlay → Settings → Remote play) and the PC is connected by cable. You can also turn it on with its power button or with Alexa.")];
+        return;
+    }
+    // A magic packet every few seconds for the first half minute: some network cards need a second one.
+    if (elapsed < 30 && now - _swarmLastWol >= 5) {
+        _swarmLastWol = now;
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            [SwarmNet wakeHost:host];
+        });
+    }
+    [_home setBusyHost:host text:SwarmL(@"Turning on…") progress:(float)(elapsed / 45.0) cancellable:YES];
+}
+
+- (void)swarmStopWake {
+    [_swarmWakeTimer invalidate];
+    _swarmWakeTimer = nil;
+    _swarmWakingHost = nil;
+    [_home clearBusy];
+}
+
+#pragma mark SwarmHomeDelegate
+
+- (void)swarmHomeCancel:(TemporaryHost*)host {
+    if (_swarmWakingHost != nil) {
+        [self swarmStopWake];
+    }
+    _swarmLookingHost = nil;
+    [_home clearBusy];
+}
+
+- (void)swarmHomeAddPC {
+    [self addHostClicked];
+}
+
+- (void)swarmHomeSettings {
+    [[self activeViewController] presentViewController:[SwarmSettingsViewController navigationControllerWithSettings] animated:YES completion:nil];
+}
+
+- (void)swarmHomeMore:(TemporaryHost*)host sourceView:(UIView*)view {
+    UIAlertController* menu = [UIAlertController alertControllerWithTitle:host.name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    if (host.state == StateOnline && host.pairState == PairStatePaired) {
+        [menu addAction:[UIAlertAction actionWithTitle:SwarmL(@"All apps") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            self->_swarmPendingHost = nil;
+            self->_showHiddenApps = NO;
+            [self swarmRevealApps];
+            [self hostClicked:host view:view];
+        }]];
+    }
+    if (host.state != StateOnline && host.mac.length > 0 && ![host.mac isEqualToString:@"00:00:00:00:00:00"]) {
+        [menu addAction:[UIAlertAction actionWithTitle:SwarmL(@"Turn on") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            [self swarmWake:host thenPlay:NO];
+        }]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:SwarmL(@"Connection details") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        NSMutableArray* lines = [NSMutableArray array];
+        if (host.localAddress) {
+            [lines addObject:[NSString stringWithFormat:SwarmL(@"Home network: %@"), [Utils addressPortStringToAddress:host.localAddress]]];
+        }
+        NSString* tailnet = [SwarmNet tailnetAddressForHost:host];
+        [lines addObject:[NSString stringWithFormat:SwarmL(@"Tailscale: %@"), tailnet ? [Utils addressPortStringToAddress:tailnet] : SwarmL(@"not set up")]];
+        if (host.externalAddress && ![host.externalAddress isEqualToString:tailnet]) {
+            [lines addObject:[NSString stringWithFormat:SwarmL(@"Internet: %@"), [Utils addressPortStringToAddress:host.externalAddress]]];
+        }
+        if (host.state == StateOnline && host.activeAddress) {
+            [lines addObject:[NSString stringWithFormat:SwarmL(@"Connected through: %@"), [Utils addressPortStringToAddress:host.activeAddress]]];
+        }
+        [lines addObject:[NSString stringWithFormat:SwarmL(@"This iPhone's Tailscale: %@"), [SwarmNet phoneHasTailnet] ? SwarmL(@"on") : SwarmL(@"off")]];
+        [self swarmAlert:SwarmL(@"Connection details") message:[lines componentsJoinedByString:@"\n"]];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:SwarmL(@"Remove PC") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+        UIAlertController* confirm = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:SwarmL(@"Remove %@?"), host.name]
+                                                                         message:SwarmL(@"To play on it again, you'll pair once more.")
+                                                                  preferredStyle:UIAlertControllerStyleAlert];
+        [confirm addAction:[UIAlertAction actionWithTitle:SwarmL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [confirm addAction:[UIAlertAction actionWithTitle:SwarmL(@"Remove") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+            [self->_discMan removeHostFromDiscovery:host];
+            DataManager* dataMan = [[DataManager alloc] init];
+            [dataMan removeHost:host];
+            @synchronized(hostList) {
+                [hostList removeObject:host];
+                [self updateAllHosts:[hostList allObjects]];
+            }
+        }]];
+        [[self activeViewController] presentViewController:confirm animated:YES completion:nil];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:SwarmL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    menu.popoverPresentationController.sourceView = view;
+    menu.popoverPresentationController.sourceRect = view.bounds;
+    [[self activeViewController] presentViewController:menu animated:YES completion:nil];
+}
+
+#pragma mark CI screenshots
+
+// -SwarmDemo home|away|off|tailscale|unreachable|pair|waking|empty shows made-up PCs;
+// -SwarmScreen settings|advanced|pin|tailscale opens that screen.
+- (void)swarmShowCiScreens {
+    if (_swarmCiShown) {
+        return;
+    }
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    NSString* demo = [defaults stringForKey:@"SwarmDemo"];
+    NSString* screen = [defaults stringForKey:@"SwarmScreen"];
+    if (demo == nil && screen == nil) {
+        return;
+    }
+    _swarmCiShown = YES;
+    if (demo != nil) {
+        _swarmDemo = YES;
+        TemporaryHost* first = [[TemporaryHost alloc] init];
+        first.name = @"Gaming PC";
+        first.uuid = @"demo-1";
+        first.pairState = PairStatePaired;
+        first.mac = @"aa:bb:cc:dd:ee:ff";
+        TemporaryHost* second = [[TemporaryHost alloc] init];
+        second.name = @"Living Room PC";
+        second.uuid = @"demo-2";
+        second.pairState = PairStatePaired;
+        NSDictionary* reaches = @{
+            @"home": @(SwarmReachHome), @"away": @(SwarmReachAwayTailscale), @"off": @(SwarmReachOffHome),
+            @"tailscale": @(SwarmReachTailscaleOff), @"unreachable": @(SwarmReachUnreachable),
+            @"pair": @(SwarmReachNotPaired), @"waking": @(SwarmReachOffHome), @"looking": @(SwarmReachLooking),
+        };
+        if ([demo isEqualToString:@"empty"]) {
+            [_home setHosts:@[]];
+        }
+        else {
+            _home.demoReach = @{@"demo-1": reaches[demo] ?: @(SwarmReachHome), @"demo-2": @(SwarmReachOffHome)};
+            [_home setHosts:@[first, second]];
+            if ([demo isEqualToString:@"waking"]) {
+                [_home setBusyHost:first text:SwarmL(@"Turning on…") progress:0.4f cancellable:YES];
+            }
+        }
+    }
+    UIViewController* sheet = nil;
+    if ([screen isEqualToString:@"settings"]) {
+        sheet = [SwarmSettingsViewController navigationControllerWithSettings];
+    }
+    else if ([screen isEqualToString:@"advanced"]) {
+        sheet = [SwarmSettingsViewController navigationControllerWithAdvanced];
+    }
+    else if ([screen isEqualToString:@"pin"]) {
+        sheet = [[SwarmPinViewController alloc] initWithPIN:@"4821" hostName:@"Gaming PC" onCancel:^{}];
+    }
+    else if ([screen isEqualToString:@"tailscale"]) {
+        sheet = [[SwarmTailscaleViewController alloc] initWithHostName:@"Gaming PC" onRetry:^{}];
+    }
+    if (sheet != nil) {
+        [self presentViewController:sheet animated:NO completion:nil];
+    }
+}
+#endif
 
 - (float) getCompViewX:(UIComputerView*)comp addComp:(UIComputerView*)addComp prevEdge:(float)prevEdge {
     float padding;

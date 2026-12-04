@@ -12,6 +12,9 @@
 #import "OnScreenControls.h"
 
 #import "DataManager.h"
+#if !TARGET_OS_TV
+#import "SwarmUI.h"
+#endif
 #include "Limelight.h"
 
 @import GameController;
@@ -58,7 +61,10 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 {
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
     if (controller == nil && controllerNumber == 0 && _oscEnabled) {
-        // TODO: Rumble emulation for OSC
+#if !TARGET_OS_TV
+        // SwarmPlay Link: no controller, playing on touch controls: the iPhone itself vibrates.
+        [SwarmPhoneRumble setLowFreq:lowFreqMotor highFreq:highFreqMotor];
+#endif
     }
     if (controller == nil) {
         // No connected controller for this player
@@ -1233,6 +1239,9 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 
 -(void) cleanup
 {
+#if !TARGET_OS_TV
+    [SwarmPhoneRumble stop];
+#endif
     [[NSNotificationCenter defaultCenter] removeObserver:_controllerConnectObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_controllerDisconnectObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_mouseConnectObserver];

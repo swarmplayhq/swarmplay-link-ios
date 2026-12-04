@@ -104,7 +104,7 @@ static const int LABEL_DY = 20;
     
     [self addTarget:self action:@selector(addClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
     
-    [_hostLabel setText:[[[NSLocale preferredLanguages] firstObject] hasPrefix:@"pt"] ? @"Adicionar PC" : @"Add a PC"];
+    [_hostLabel setText:NSLocalizedString(@"Add PC", nil)];
     [_hostLabel sizeToFit];
     
     [_hostOverlay setImage:[UIImage imageNamed:@"AddOverlayIcon"]];

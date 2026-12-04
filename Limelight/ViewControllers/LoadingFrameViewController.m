@@ -28,8 +28,7 @@
     [self.view addSubview:logo];
 
     UILabel* label = [[UILabel alloc] init];
-    BOOL pt = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"pt"];
-    label.text = pt ? @"Conectando ao SwarmPlay…" : @"Connecting to SwarmPlay…";
+    label.text = NSLocalizedString(@"Connecting to SwarmPlay…", nil);
     label.textColor = [UIColor colorWithWhite:1 alpha:0.75];
     label.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
     label.translatesAutoresizingMaskIntoConstraints = NO;
