@@ -1,0 +1,6 @@
+/* SwarmPlay Link: Info.plist in Brazilian Portuguese */
+
+"CFBundleDisplayName" = "SwarmPlay";
+"NSLocalNetworkUsageDescription" = "O SwarmPlay Link usa a rede local para encontrar seu PC e transmitir os jogos.";
+"NSBluetoothAlwaysUsageDescription" = "O Bluetooth permite conectar mouses Citrix X1.";
+"NSBluetoothPeripheralUsageDescription" = "O Bluetooth permite conectar mouses Citrix X1.";

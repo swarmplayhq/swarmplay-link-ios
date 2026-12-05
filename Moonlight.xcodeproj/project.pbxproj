@@ -136,6 +136,11 @@
 		FBD349621A0089F6002D2A60 /* DataManager.m in Sources */ = {isa = PBXBuildFile; fileRef = FBD349611A0089F6002D2A60 /* DataManager.m */; };
 		FBDE86E019F7A837001C18A8 /* UIComputerView.m in Sources */ = {isa = PBXBuildFile; fileRef = FBDE86DF19F7A837001C18A8 /* UIComputerView.m */; };
 		FBDE86E619F82297001C18A8 /* UIAppView.m in Sources */ = {isa = PBXBuildFile; fileRef = FBDE86E519F82297001C18A8 /* UIAppView.m */; };
+		5D4A00000000000000000003 /* SwarmUI.m in Sources */ = {isa = PBXBuildFile; fileRef = 5D4A00000000000000000002 /* SwarmUI.m */; };
+		5D4A00000000000000000006 /* SwarmHomeView.m in Sources */ = {isa = PBXBuildFile; fileRef = 5D4A00000000000000000005 /* SwarmHomeView.m */; };
+		5D4A00000000000000000009 /* SwarmSheets.m in Sources */ = {isa = PBXBuildFile; fileRef = 5D4A00000000000000000008 /* SwarmSheets.m */; };
+		5D4A0000000000000000000C /* SwarmSettingsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5D4A0000000000000000000B /* SwarmSettingsViewController.m */; };
+		5D4A00000000000000000010 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5D4A0000000000000000000D /* Localizable.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -320,6 +325,17 @@
 		FBDE86DF19F7A837001C18A8 /* UIComputerView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = UIComputerView.m; sourceTree = "<group>"; };
 		FBDE86E419F82297001C18A8 /* UIAppView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UIAppView.h; sourceTree = "<group>"; };
 		FBDE86E519F82297001C18A8 /* UIAppView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = UIAppView.m; sourceTree = "<group>"; };
+		5D4A00000000000000000001 /* SwarmUI.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SwarmUI.h; sourceTree = "<group>"; };
+		5D4A00000000000000000002 /* SwarmUI.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SwarmUI.m; sourceTree = "<group>"; };
+		5D4A00000000000000000004 /* SwarmHomeView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SwarmHomeView.h; sourceTree = "<group>"; };
+		5D4A00000000000000000005 /* SwarmHomeView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SwarmHomeView.m; sourceTree = "<group>"; };
+		5D4A00000000000000000007 /* SwarmSheets.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SwarmSheets.h; sourceTree = "<group>"; };
+		5D4A00000000000000000008 /* SwarmSheets.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SwarmSheets.m; sourceTree = "<group>"; };
+		5D4A0000000000000000000A /* SwarmSettingsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SwarmSettingsViewController.h; sourceTree = "<group>"; };
+		5D4A0000000000000000000B /* SwarmSettingsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SwarmSettingsViewController.m; sourceTree = "<group>"; };
+		5D4A0000000000000000000E /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		5D4A0000000000000000000F /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		5D4A00000000000000000011 /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -445,6 +461,7 @@
 		FB290CF919B2C406004C83CF /* Moonlight */ = {
 			isa = PBXGroup;
 			children = (
+				5D4A00000000000000000012 /* Swarm */,
 				D4746EEA1CBC740C006FB401 /* Moonlight-Bridging-Header.h */,
 				FB89460419F646E200339C8A /* Crypto */,
 				FB89460919F646E200339C8A /* Input */,
@@ -479,6 +496,7 @@
 			children = (
 				FB290CFB19B2C406004C83CF /* Limelight-Info.plist */,
 				FB290CFC19B2C406004C83CF /* InfoPlist.strings */,
+				5D4A0000000000000000000D /* Localizable.strings */,
 				FB290CFF19B2C406004C83CF /* main.m */,
 				FB290D0119B2C406004C83CF /* Limelight-Prefix.pch */,
 			);
@@ -685,6 +703,21 @@
 			name = Database;
 			sourceTree = "<group>";
 		};
+		5D4A00000000000000000012 /* Swarm */ = {
+			isa = PBXGroup;
+			children = (
+				5D4A00000000000000000001 /* SwarmUI.h */,
+				5D4A00000000000000000002 /* SwarmUI.m */,
+				5D4A00000000000000000004 /* SwarmHomeView.h */,
+				5D4A00000000000000000005 /* SwarmHomeView.m */,
+				5D4A00000000000000000007 /* SwarmSheets.h */,
+				5D4A00000000000000000008 /* SwarmSheets.m */,
+				5D4A0000000000000000000A /* SwarmSettingsViewController.h */,
+				5D4A0000000000000000000B /* SwarmSettingsViewController.m */,
+			);
+			path = Swarm;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -763,6 +796,7 @@
 			knownRegions = (
 				en,
 				Base,
+				"pt-BR",
 			);
 			mainGroup = FB290CE519B2C406004C83CF;
 			packageReferences = (
@@ -819,6 +853,7 @@
 			files = (
 				FB290E7919B37D81004C83CF /* iPad.storyboard in Resources */,
 				FB290CFE19B2C406004C83CF /* InfoPlist.strings in Resources */,
+				5D4A00000000000000000010 /* Localizable.strings in Resources */,
 				FB290E7B19B38036004C83CF /* iPhone.storyboard in Resources */,
 				FB290D0919B2C406004C83CF /* Images.xcassets in Resources */,
 				FB89463819F6473800339C8A /* Launch Screen.xib in Resources */,
@@ -885,6 +920,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5D4A00000000000000000003 /* SwarmUI.m in Sources */,
+				5D4A00000000000000000006 /* SwarmHomeView.m in Sources */,
+				5D4A00000000000000000009 /* SwarmSheets.m in Sources */,
+				5D4A0000000000000000000C /* SwarmSettingsViewController.m in Sources */,
 				FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */,
 				9819CC22254F180F008A7C8E /* AbsoluteTouchHandler.m in Sources */,
 				9819CC14254F107A008A7C8E /* RelativeTouchHandler.m in Sources */,
@@ -965,8 +1004,18 @@
 			isa = PBXVariantGroup;
 			children = (
 				FB290CFD19B2C406004C83CF /* en */,
+				5D4A00000000000000000011 /* pt-BR */,
 			);
 			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		5D4A0000000000000000000D /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				5D4A0000000000000000000E /* en */,
+				5D4A0000000000000000000F /* pt-BR */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */
@@ -1178,10 +1227,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu99;
 				GCC_NO_COMMON_BLOCKS = YES;
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					NDEBUG,
-					ENABLE_APP_STORE_RESTRICTIONS,
-				);
+				GCC_PREPROCESSOR_DEFINITIONS = NDEBUG;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNDECLARED_SELECTOR = YES;
