@@ -377,7 +377,7 @@ static NSString* const kSwarmHaptics = @"SwarmHaptics";
 
 + (SwarmQuality)quality {
     NSInteger q = [[NSUserDefaults standardUserDefaults] integerForKey:kSwarmQuality];
-    if (q < SwarmQualityAutomatic || q > SwarmQuality4K) {
+    if (q < SwarmQualityAutomatic || q > SwarmQualityDevice) {
         return SwarmQualityAutomatic;
     }
     return (SwarmQuality)q;
@@ -425,11 +425,48 @@ static NSString* const kSwarmHaptics = @"SwarmHaptics";
             return CGSizeMake(2560, 1440);
         case SwarmQuality4K:
             return [self supports4K] ? CGSizeMake(3840, 2160) : CGSizeMake(1920, 1080);
+        case SwarmQualityDevice:
+            return [self deviceScreenSize];
         case SwarmQualityAutomatic:
         default:
             // Like PlayStation Remote Play: full HD at home, a lighter 720p over the internet.
             return away ? CGSizeMake(1280, 720) : CGSizeMake(1920, 1080);
     }
+}
+
++ (CGSize)deviceScreenSize {
+    // nativeBounds is the panel in portrait whichever way the device is held: 1170 × 2532 on an
+    // iPhone 12. The stream is landscape.
+    CGSize native = [UIScreen mainScreen].nativeBounds.size;
+    double width = MAX(native.width, native.height);
+    double height = MIN(native.width, native.height);
+    if (width < 1 || height < 1) {
+        return CGSizeMake(1920, 1080);
+    }
+
+    // Like Moonlight's custom resolutions, at most 4096 a side: H.264's limit, and past it
+    // StreamManager turns older GameStream GPUs away. The shape stays the screen's.
+    const double maxSide = 4096;
+    double scale = MIN(1.0, MIN(maxSide / width, maxSide / height));
+    // A device that doesn't decode 4K gets 4K's fallback, 1080p's pixel count, in its own shape.
+    if (![self supports4K]) {
+        scale = MIN(scale, sqrt((1920.0 * 1080.0) / (width * height)));
+    }
+    NSInteger w = (NSInteger)floor(width * scale);
+    NSInteger h = (NSInteger)floor(height * scale);
+
+    // Moonlight's minimum, and even numbers for the encoder.
+    w = MAX(w, 256) & ~(NSInteger)1;
+    h = MAX(h, 256) & ~(NSInteger)1;
+    return CGSizeMake(w, h);
+}
+
++ (NSString*)deviceKind {
+    return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPad" : @"iPhone";
+}
+
++ (NSString*)describeSize:(CGSize)size {
+    return [NSString stringWithFormat:@"%ld × %ld", (long)size.width, (long)size.height];
 }
 
 + (NSInteger)defaultBitrateForWidth:(NSInteger)width height:(NSInteger)height fps:(NSInteger)fps {
@@ -479,8 +516,9 @@ static NSString* const kSwarmHaptics = @"SwarmHaptics";
         }
         config.bitRate = (int)kbps;
     }
-    Log(LOG_I, @"SwarmPlay Link: %@ stream %dx%d@%d, %d kbps", away ? @"away" : @"home",
-        config.width, config.height, config.frameRate, config.bitRate);
+    Log(LOG_I, @"SwarmPlay Link: %@ stream %dx%d@%d, %d kbps%@", away ? @"away" : @"home",
+        config.width, config.height, config.frameRate, config.bitRate,
+        [self quality] == SwarmQualityDevice ? @" (this device's screen)" : @"");
 }
 
 @end

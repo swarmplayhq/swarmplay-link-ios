@@ -61,7 +61,9 @@
 "PC" = "PC";
 "Automatic" = "Automática";
 "Quality" = "Qualidade";
-"Automatic streams 1080p at home and a lighter 720p away from home. Higher qualities need a faster network." = "Automática transmite em 1080p em casa e num 720p mais leve fora de casa. Qualidades maiores pedem uma rede mais rápida.";
+"Automatic streams 1080p at home and a lighter 720p away from home. This %1$@'s screen streams at its exact size; if the PC's screen has another shape, the picture may show black bars, because the PC streams its own screen. Higher qualities need a faster network." = "Automática transmite em 1080p em casa e num 720p mais leve fora de casa. A opção Tela deste %1$@ transmite no tamanho exato da tela; se a tela do PC tiver outro formato, a imagem pode ficar com faixas pretas, porque o PC transmite a própria tela. Qualidades maiores pedem uma rede mais rápida.";
+"This %@'s screen" = "Tela deste %@";
+"Streaming at this %1$@'s full screen, %2$@. If the PC's screen has another shape, you'll see black bars, because the PC streams its own screen." = "Transmitindo na tela inteira deste %1$@, %2$@. Se a tela do PC tiver outro formato, vão aparecer faixas pretas, porque o PC transmite a própria tela.";
 "%d fps" = "%d fps";
 "Frame rate" = "Taxa de quadros";
 "60 fps suits most games. 120 fps needs a ProMotion screen and a fast network." = "60 fps serve para a maioria dos jogos. 120 fps pede uma tela ProMotion e uma rede rápida.";

@@ -1803,7 +1803,7 @@ static const CFTimeInterval kSwarmWakeTimeout = 90;
 #pragma mark CI screenshots
 
 // -SwarmDemo home|away|off|tailscale|unreachable|pair|waking|empty shows made-up PCs;
-// -SwarmScreen settings|advanced|pin|tailscale opens that screen.
+// -SwarmScreen settings|quality|advanced|pin|tailscale opens that screen.
 - (void)swarmShowCiScreens {
     if (_swarmCiShown) {
         return;
@@ -1845,6 +1845,9 @@ static const CFTimeInterval kSwarmWakeTimeout = 90;
     UIViewController* sheet = nil;
     if ([screen isEqualToString:@"settings"]) {
         sheet = [SwarmSettingsViewController navigationControllerWithSettings];
+    }
+    else if ([screen isEqualToString:@"quality"]) {
+        sheet = [SwarmSettingsViewController navigationControllerWithQuality];
     }
     else if ([screen isEqualToString:@"advanced"]) {
         sheet = [SwarmSettingsViewController navigationControllerWithAdvanced];
