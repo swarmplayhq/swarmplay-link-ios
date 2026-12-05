@@ -81,6 +81,8 @@ typedef NS_ENUM(NSInteger, SwarmQuality) {
     SwarmQuality1080 = 2,
     SwarmQuality1440 = 3,
     SwarmQuality4K = 4,
+    /// This iPhone's (or iPad's) own screen, pixel for pixel.
+    SwarmQualityDevice = 5,
 };
 
 @interface SwarmSettings : NSObject
@@ -95,6 +97,13 @@ typedef NS_ENUM(NSInteger, SwarmQuality) {
 + (BOOL)supports4K;
 + (BOOL)supports120;
 + (CGSize)sizeForQuality:(SwarmQuality)quality away:(BOOL)away;
+/// The screen's native pixels in landscape, even (encoders need even sizes) and within what the
+/// stream carries: 4096 a side, and 1080p's pixel count on devices that don't decode 4K.
++ (CGSize)deviceScreenSize;
+/// "iPhone" or "iPad", for the screen choice's label.
++ (NSString*)deviceKind;
+/// "2532 × 1170".
++ (NSString*)describeSize:(CGSize)size;
 /// Moonlight's default bitrate (kbps) for a size and frame rate.
 + (NSInteger)defaultBitrateForWidth:(NSInteger)width height:(NSInteger)height fps:(NSInteger)fps;
 /// Bitrate cap (kbps) on automatic bitrate while away from home.
