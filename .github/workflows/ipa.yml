@@ -56,7 +56,7 @@ jobs:
         run: gh release upload "${{ github.event.release.tag_name }}" SwarmPlay-Link.ipa SwarmPlay-Link.ipa.sha256 --clobber
 
   # The app on an iPhone simulator, mostly in Portuguese: the home screen in each of its states
-  # (made-up PCs via -SwarmDemo), pairing, Tailscale, settings and connecting, to see the layout
+  # (made-up PCs via -SwarmDemo), pairing, Tailscale, settings (Quality's choices too) and connecting, to see the layout
   # without a Mac.
   screens:
     runs-on: macos-latest
@@ -109,6 +109,10 @@ jobs:
           shot 09-pin -SwarmDemo home -SwarmScreen pin
           shot 10-tailscale -SwarmDemo tailscale -SwarmScreen tailscale
           shot 11-settings -SwarmDemo home -SwarmScreen settings
+          # Quality's choices, and the settings with this iPhone's screen picked (-SwarmQuality 5
+          # only lives in the launch arguments, so the choice isn't saved).
+          shot 11b-quality -SwarmDemo home -SwarmScreen quality
+          shot 11c-settings-device -SwarmDemo home -SwarmScreen settings -SwarmQuality 5
           shot 12-advanced -SwarmDemo home -SwarmScreen advanced
           shot 13-connecting -SwarmShowLoading YES
           # The same home in English.
@@ -116,6 +120,7 @@ jobs:
           xcrun simctl spawn "$DEV" defaults write -g AppleLocale en_US
           shot 14-home-en -SwarmDemo away
           shot 15-settings-en -SwarmDemo home -SwarmScreen settings
+          shot 16-quality-en -SwarmDemo home -SwarmScreen quality -SwarmQuality 5
           ls -la shots
 
       - uses: actions/upload-artifact@v4
