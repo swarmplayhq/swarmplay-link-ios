@@ -323,10 +323,15 @@ static int SwarmBitrateIndex(NSInteger kbps) {
 @interface SwarmChoiceViewController : SwarmTableViewController
 - (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options footer:(nullable NSString*)footer
                      selected:(NSInteger (^)(void))selected onSelect:(void (^)(NSInteger index))onSelect;
+/// details: a grey value on the right of each option (an empty string for none).
+- (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options details:(nullable NSArray<NSString*>*)details
+                       footer:(nullable NSString*)footer
+                     selected:(NSInteger (^)(void))selected onSelect:(void (^)(NSInteger index))onSelect;
 @end
 
 @implementation SwarmChoiceViewController {
     NSArray<NSString*>* _options;
+    NSArray<NSString*>* _details;
     NSInteger (^_selected)(void);
     void (^_onSelect)(NSInteger index);
     NSString* _footer;
@@ -334,9 +339,16 @@ static int SwarmBitrateIndex(NSInteger kbps) {
 
 - (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options footer:(NSString*)footer
                      selected:(NSInteger (^)(void))selected onSelect:(void (^)(NSInteger index))onSelect {
+    return [self initWithTitle:title options:options details:nil footer:footer selected:selected onSelect:onSelect];
+}
+
+- (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options details:(NSArray<NSString*>*)details
+                       footer:(NSString*)footer
+                     selected:(NSInteger (^)(void))selected onSelect:(void (^)(NSInteger index))onSelect {
     if ((self = [super init])) {
         self.title = title;
         _options = [options copy];
+        _details = [details copy];
         _footer = [footer copy];
         _selected = [selected copy];
         _onSelect = [onSelect copy];
@@ -348,6 +360,10 @@ static int SwarmBitrateIndex(NSInteger kbps) {
     NSMutableArray* rows = [NSMutableArray array];
     for (NSUInteger i = 0; i < _options.count; i++) {
         SwarmRow* row = [SwarmRow rowWithTitle:_options[i] symbol:nil];
+        if (i < _details.count && _details[i].length > 0) {
+            NSString* detail = _details[i];
+            row.value = ^NSString* { return detail; };
+        }
         NSInteger (^selected)(void) = _selected;
         void (^onSelect)(NSInteger) = _onSelect;
         __weak SwarmChoiceViewController* weakSelf = self;
@@ -527,6 +543,8 @@ static int SwarmBitrateIndex(NSInteger kbps) {
 #pragma mark - Settings
 
 @interface SwarmMainSettingsTable : SwarmTableViewController
+/// Quality's list of choices, ready to push.
+- (UIViewController*)qualityChoice;
 @end
 
 @implementation SwarmMainSettingsTable
@@ -554,36 +572,82 @@ static int SwarmBitrateIndex(NSInteger kbps) {
     [self.navigationController pushViewController:choice animated:YES];
 }
 
+/// The qualities this device offers, in order.
+static NSArray<NSNumber*>* SwarmQualityValues(void) {
+    NSMutableArray* values = [NSMutableArray arrayWithObjects:@(SwarmQualityAutomatic), @(SwarmQuality720), @(SwarmQuality1080), @(SwarmQuality1440), nil];
+    if ([SwarmSettings supports4K]) {
+        [values addObject:@(SwarmQuality4K)];
+    }
+    // Last, like Moonlight's full-screen and custom sizes after its named ones.
+    [values addObject:@(SwarmQualityDevice)];
+    return values;
+}
+
+static NSString* SwarmQualityName(SwarmQuality quality) {
+    switch (quality) {
+        case SwarmQualityDevice:
+            return [NSString stringWithFormat:SwarmL(@"This %@'s screen"), [SwarmSettings deviceKind]];
+        case SwarmQuality720:
+            return @"720p";
+        case SwarmQuality1080:
+            return @"1080p";
+        case SwarmQuality1440:
+            return @"1440p";
+        case SwarmQuality4K:
+            return @"4K";
+        case SwarmQualityAutomatic:
+        default:
+            return SwarmL(@"Automatic");
+    }
+}
+
+static NSInteger SwarmQualityIndex(void) {
+    NSUInteger i = [SwarmQualityValues() indexOfObject:@([SwarmSettings quality])];
+    return i != NSNotFound ? (NSInteger)i : 0;
+}
+
+- (UIViewController*)qualityChoice {
+    NSArray<NSNumber*>* values = SwarmQualityValues();
+    NSMutableArray* names = [NSMutableArray array];
+    NSMutableArray* details = [NSMutableArray array];
+    for (NSNumber* value in values) {
+        SwarmQuality q = (SwarmQuality)[value integerValue];
+        [names addObject:SwarmQualityName(q)];
+        // The screen's own size, since it's no named resolution.
+        [details addObject:q == SwarmQualityDevice ? [SwarmSettings describeSize:[SwarmSettings deviceScreenSize]] : @""];
+    }
+    NSString* footer = [NSString stringWithFormat:SwarmL(@"Automatic streams 1080p at home and a lighter 720p away from home. This %1$@'s screen streams at its exact size; if the PC's screen has another shape, the picture may show black bars, because the PC streams its own screen. Higher qualities need a faster network."),
+                        [SwarmSettings deviceKind]];
+    return [[SwarmChoiceViewController alloc] initWithTitle:SwarmL(@"Quality") options:names details:details footer:footer
+                                                   selected:^NSInteger { return SwarmQualityIndex(); }
+                                                   onSelect:^(NSInteger index) {
+        SwarmQuality q = (SwarmQuality)[values[index] integerValue];
+        [SwarmSettings setQuality:q];
+        // Stored like Moonlight's own resolutions (a custom one, for the screen's size); the stream
+        // asks for the size again when it starts.
+        CGSize size = [SwarmSettings sizeForQuality:q away:NO];
+        SwarmSaveSettings(^(TemporarySettings* s) {
+            s.width = @((NSInteger)size.width);
+            s.height = @((NSInteger)size.height);
+        });
+    }];
+}
+
 - (NSArray<SwarmSection*>*)buildSections {
     __weak SwarmMainSettingsTable* weakSelf = self;
     NSMutableArray* sections = [NSMutableArray array];
 
     // Picture
-    NSMutableArray* qualityNames = [NSMutableArray arrayWithObjects:SwarmL(@"Automatic"), @"720p", @"1080p", @"1440p", nil];
-    NSMutableArray* qualityValues = [NSMutableArray arrayWithObjects:@(SwarmQualityAutomatic), @(SwarmQuality720), @(SwarmQuality1080), @(SwarmQuality1440), nil];
-    if ([SwarmSettings supports4K]) {
-        [qualityNames addObject:@"4K"];
-        [qualityValues addObject:@(SwarmQuality4K)];
-    }
-    NSInteger (^qualityIndex)(void) = ^NSInteger {
-        NSUInteger i = [qualityValues indexOfObject:@([SwarmSettings quality])];
-        return i != NSNotFound ? (NSInteger)i : 0;
-    };
+    BOOL deviceScreen = [SwarmSettings quality] == SwarmQualityDevice;
     SwarmRow* quality = [SwarmRow rowWithTitle:SwarmL(@"Quality") symbol:@"sparkles.tv"];
-    quality.value = ^NSString* { return qualityNames[qualityIndex()]; };
+    quality.value = ^NSString* {
+        SwarmQuality q = [SwarmSettings quality];
+        // "2532 × 1170" says it in less room than the screen's name.
+        return q == SwarmQualityDevice ? [SwarmSettings describeSize:[SwarmSettings deviceScreenSize]] : SwarmQualityName(q);
+    };
     quality.tapped = ^{
-        [weakSelf pushChoice:SwarmL(@"Quality") options:qualityNames
-                      footer:SwarmL(@"Automatic streams 1080p at home and a lighter 720p away from home. Higher qualities need a faster network.")
-                    selected:qualityIndex
-                    onSelect:^(NSInteger index) {
-            SwarmQuality q = (SwarmQuality)[qualityValues[index] integerValue];
-            [SwarmSettings setQuality:q];
-            CGSize size = [SwarmSettings sizeForQuality:q away:NO];
-            SwarmSaveSettings(^(TemporarySettings* s) {
-                s.width = @((NSInteger)size.width);
-                s.height = @((NSInteger)size.height);
-            });
-        }];
+        SwarmMainSettingsTable* strongSelf = weakSelf;
+        [strongSelf.navigationController pushViewController:[strongSelf qualityChoice] animated:YES];
     };
 
     NSMutableArray* fpsValues = [NSMutableArray arrayWithObjects:@30, @60, nil];
@@ -612,8 +676,14 @@ static int SwarmBitrateIndex(NSInteger kbps) {
             SwarmSaveSettings(^(TemporarySettings* s) { s.framerate = fpsValues[index]; });
         }];
     };
+    NSString* pictureFooter = SwarmL(@"The bitrate follows on its own. You can set it by hand in Advanced.");
+    if (deviceScreen) {
+        NSString* note = [NSString stringWithFormat:SwarmL(@"Streaming at this %1$@'s full screen, %2$@. If the PC's screen has another shape, you'll see black bars, because the PC streams its own screen."),
+                          [SwarmSettings deviceKind], [SwarmSettings describeSize:[SwarmSettings deviceScreenSize]]];
+        pictureFooter = [NSString stringWithFormat:@"%@ %@", note, pictureFooter];
+    }
     [sections addObject:[SwarmSection header:SwarmL(@"Picture")
-                                      footer:SwarmL(@"The bitrate follows on its own. You can set it by hand in Advanced.")
+                                      footer:pictureFooter
                                         rows:@[quality, frameRate]]];
 
     // Controls
@@ -689,6 +759,13 @@ static int SwarmBitrateIndex(NSInteger kbps) {
     nav.navigationBar.compactAppearance = appearance;
     nav.navigationBar.compactScrollEdgeAppearance = appearance;
     nav.navigationBar.tintColor = [SwarmUI accent];
+    return nav;
+}
+
++ (UINavigationController*)navigationControllerWithQuality {
+    UINavigationController* nav = [self navigationControllerWithSettings];
+    SwarmMainSettingsTable* settings = (SwarmMainSettingsTable*)nav.viewControllers.firstObject;
+    [nav pushViewController:[settings qualityChoice] animated:NO];
     return nav;
 }
 

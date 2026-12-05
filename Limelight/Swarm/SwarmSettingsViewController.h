@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (UINavigationController*)navigationControllerWithSettings;
 /// The same, opened on Advanced (for CI's screenshots).
 + (UINavigationController*)navigationControllerWithAdvanced;
+/// The same, opened on Quality's choices (for CI's screenshots).
++ (UINavigationController*)navigationControllerWithQuality;
 
 @end
 
